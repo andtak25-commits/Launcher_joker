@@ -1,3 +1,4 @@
+import queue
 import threading
 from typing import Callable
 
@@ -27,6 +28,7 @@ class LoopbackCapture:
         self._stream = None
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
+        self._queue = queue.Queue()
         self.sample_rate = 16000
         self.channels = 1
         self._device_name = ""
@@ -50,6 +52,12 @@ class LoopbackCapture:
         self.channels = int(device["maxInputChannels"])
         self._device_name = device["name"]
 
+        self._queue = queue.Queue()
+
+        def callback(in_data, frame_count, time_info, status):
+            self._queue.put(in_data)
+            return (None, pyaudio.paContinue)
+
         self._stream = self._audio.open(
             format=pyaudio.paInt16,
             channels=self.channels,
@@ -57,6 +65,7 @@ class LoopbackCapture:
             frames_per_buffer=1024,
             input=True,
             input_device_index=device["index"],
+            stream_callback=callback,
         )
         self._stop_event.clear()
         self._thread = threading.Thread(target=self._capture_loop, daemon=True)
@@ -99,7 +108,6 @@ class LoopbackCapture:
         min_paragraph_samples = int(self.sample_rate * self.min_paragraph_seconds)
         max_paragraph_samples = int(self.sample_rate * self.max_paragraph_seconds)
         silence_pause_samples = int(self.sample_rate * self.silence_pause_seconds)
-        read_size = 1024
 
         buffer = StreamBuffer(max_buffer_size)
         speech_detected = False
@@ -107,8 +115,8 @@ class LoopbackCapture:
 
         while not self._stop_event.is_set():
             try:
-                raw = self._stream.read(read_size, exception_on_overflow=False)
-            except OSError:
+                raw = self._queue.get(timeout=0.1)
+            except queue.Empty:
                 continue
 
             chunk = bytes_to_float32(raw, self.channels)

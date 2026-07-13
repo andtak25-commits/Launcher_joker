@@ -1,4 +1,7 @@
+import os
 import sys
+
+os.environ["KMP_DUPLICATE_LIB_OK"] = "True"
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
 from PyQt6.QtGui import QFont, QTextCursor

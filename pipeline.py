@@ -1,13 +1,26 @@
+import os
 import queue
 import threading
 from dataclasses import dataclass
 from typing import Callable
 
 import numpy as np
+import requests
 from deep_translator import GoogleTranslator
 from faster_whisper import WhisperModel
 
 from text_utils import split_into_lines
+
+# Patch requests.Session.request to enforce a default timeout of 10 seconds.
+# This prevents deep-translator from hanging indefinitely on network hiccups or rate limits.
+_original_session_request = requests.Session.request
+
+def patched_session_request(self, method, url, **kwargs):
+    if 'timeout' not in kwargs or kwargs['timeout'] is None:
+        kwargs['timeout'] = 10.0
+    return _original_session_request(self, method, url, **kwargs)
+
+requests.Session.request = patched_session_request
 
 
 @dataclass
@@ -68,7 +81,13 @@ class SpeechPipeline:
     def _ensure_model(self) -> WhisperModel:
         if self._model is None:
             self.on_status("Загрузка модели распознавания речи...")
-            self._model = WhisperModel(self.model_size, device="cpu", compute_type="int8")
+            threads = min(4, os.cpu_count() or 4)
+            self._model = WhisperModel(
+                self.model_size,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=threads,
+            )
             self.on_status("Модель загружена. Слушаю абзацами...")
         return self._model
 
